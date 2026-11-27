@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Battle Royale 2018 - Mobile</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #111;
+            overflow: hidden;
+            touch-action: none;
+            font-family: Arial, sans-serif;
+            color: white;
+        }
+        canvas {
+            display: block;
+            background: #2b4d27; /* Cor de grama estilo mapa clássico */
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 2px 2px #000;
+        }
+        /* Controles de toque na tela */
+        .control-btn {
+            position: absolute;
+            bottom: 20px;
+            width: 70px;
+            height: 70px;
+            background: rgba(255, 255, 255, 0.2);
+            border: 2px solid rgba(255, 255, 255, 0.5);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            color: white;
+            user-select: none;
+        }
+        #btn-shoot { right: 30px; background: rgba(255, 0, 0, 0.4); border-color: red; }
+        #joystick-base {
+            position: absolute;
+            bottom: 20px;
+            left: 30px;
+            width: 120px;
+            height: 120px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+        }
+        #joystick-stick {
+            position: absolute;
+            top: 35px;
+            left: 35px;
+            width: 50px;
+            height: 50px;
+            background: rgba(255, 255, 255, 0.5);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">HP: <span id="hp">100</span> | Abates: <span id="kills">0</span></div>
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="joystick-base">
+        <div id="joystick-stick"></div>
+    </div>
+    <div id="control-btn" class="control-btn" id="btn-shoot">FOGO</div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener("resize", resize);
+        resize();
+
+        // Variáveis do Jogador
+        let player = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            radius: 20,
+            speed: 3,
+            hp: 100,
+            angle: 0
+        };
+
+        let bullets = [];
+        let enemies = [];
+        let kills = 0;
+
+        // Joystick Logic
+        const stick = document.getElementById("joystick-stick");
+        const base = document.getElementById("joystick-base");
+        let joystickActive = false;
+        let moveX = 0, moveY = 0;
+
+        base.addEventListener("touchstart", (e) => { joystickActive = true; handleJoystick(e); });
+        base.addEventListener("touchmove", (e) => { if(joystickActive) handleJoystick(e); });
+        base.addEventListener("touchend", () => { 
+            joystickActive = false; 
+            moveX = 0; moveY = 0;
+            stick.style.transform = translate(0px, 0px);
+        });
+
+        function handleJoystick(e) {
+            const touch = e.touches[0];
+            const rect = base.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            
+            let dx = touch.clientX - centerX;
+            let dy = touch.clientY - centerY;
+            const distance = Math.hypot(dx, dy);
+            const maxDist = 40;
+
+            if (distance > maxDist) {
+                dx = (dx / distance) * maxDist;
+                dy = (dy / distance) * maxDist;
+            }
+
+            stick.style.transform = translate(${dx}px, ${dy}px);
+            moveX = dx / maxDist;
+            moveY = dy / maxDist;
+        }
+
+        // Botão de Tiro
+        document.getElementById("btn-shoot").addEventListener("touchstart", (e) => {
+            e.preventDefault();
+            bullets.push({
+                x: player.x,
+                y: player.y,
+                dx: Math.cos(player.angle) * 8,
+                dy: Math.sin(player.angle) * 8
+            });
+        });
+
+        // Spawn de Inimigos
+        setInterval(() => {
+            if (enemies.length < 5) {
+                let edge = Math.floor(Math.random() * 4);
+                let ex, ey;
+                if (edge === 0) { ex = Math.random() * canvas.width; ey = -30; }
+                else if (edge === 1) { ex = Math.random() * canvas.width; ey = canvas.height + 30; }
+                else if (edge === 2) { ex = -30; ey = Math.random() * canvas.height; }
+                else { ex = canvas.width + 30; ey = Math.random() * canvas.height; }
+                
+                enemies.push({ x: ex, y: ey, radius: 18, speed: 1.5, hp: 2 });
+            }
+        }, 2000);
+
+        // Game Loop Principal
+        function update() {
+            // Movimentação do jogador
+            if (moveX !== 0 || moveY !== 0) {
+                player.x += moveX * player.speed;
+                player.y += moveY * player.speed;
+                player.angle = Math.atan2(moveY, moveX);
+            }
+
+            // Limites da tela
+            player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, player.x));
+            player.y = Math.max(player.radius, Math.min(canvas.height - player.radius, player.y));
+
+            // Atualizar Tiros
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                bullets[i].x += bullets[i].dx;
+                bullets[i].y += bullets[i].dy;
+
+                // Remover fora da tela
+                if (bullets[i].x < 0 || bullets[i].x > canvas.width || bullets[i].y < 0 || bullets[i].y > canvas.height) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                // Colisão com Inimigos
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    let dist = Math.hypot(bullets[i].x - enemies[j].x, bullets[i].y - enemies[j].y);
+                    if (dist < bullets[i].radius + enemies[j].radius) {
+                        enemies[j].hp--;
+                        bullets.splice(i, 1);
+                        if (enemies[j].hp <= 0) {
+                            enemies.splice(j, 1);
+                            kills++;
+                            document.getElementById("kills").innerText = kills;
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // Atualizar Inimigos (IA perseguindo o player)
+            for (let i = 0; i < enemies.length; i++) {
+                let angle = Math.atan2(player.y - enemies[i].y, player.x - enemies[i].x);
+                enemies[i].x += Math.cos(angle) * enemies[i].speed;
+                enemies[i].y += Math.sin(angle) * enemies[i].speed;
+
+                // Colisão inimigo com player
+                let dist = Math.hypot(player.x - enemies[i].x, player.y - enemies[i].y);
+                if (dist < player.radius + enemies[i].radius) {
+                    player.hp -= 1;
+                    document.getElementById("hp").innerText = player.hp;
+                    if (player.hp <= 0) {
+                        alert("FIM DE JOGO! Reiniciando...");
+                        player.hp = 100;
+                        kills = 0;
+                        document.getElementById("kills").innerText = kills;
+                        enemies = [];
+                    }
+                }
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Desenhar Jogador
+            ctx.fillStyle = "#3498db";
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Direção da arma do player
+            ctx.strokeStyle = "#fff";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(player.x, player.y);
+            ctx.lineTo(player.x + Math.cos(player.angle) * 30, player.y + Math.sin(player.angle) * 30);
+            ctx.stroke();
+
+            // Desenhar Tiros
+            ctx.fillStyle = "#f1c40f";
+            for (let b of bullets) {
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Desenhar Inimigos
+            ctx.fillStyle = "#e74c3c";
+            for (let en of enemies) {
+                ctx.beginPath();
+                ctx.arc(en.x, en.y, en.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+    </script>
+</body>
+</html>
